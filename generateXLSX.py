@@ -8,6 +8,8 @@ generateXLSX  生成及导出.xlsx表格文件
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, PatternFill, Font
 import os
+from itertools import groupby
+from lessonObj import merge_lessons
 
 
 def create_xls(lessons, semester_year, semester, stuID):
@@ -44,23 +46,24 @@ def create_xls(lessons, semester_year, semester, stuID):
     for i in range(0, 7):
         sheet.cell(2, i + 2, '星期' + weekday[i]).alignment = alignment
         sheet.column_dimensions[ab[i + 1]].width = 20
-    # print('xls created\n')
-    for lesson in lessons:
-        unit = int(lesson.course_unit[0])
-        day = int(lesson.day_of_week)
-        rag = ab[day] + str(unit + 2) + ':' + ab[day] + \
-              str(unit + 1 + len(lesson.course_unit))
-        # print(rag)
-        sheet.merge_cells(rag)
-        if sheet.cell(unit + 2, day + 1).value:  # Exist other lesson(s)
-            sheet.cell(unit + 2, day + 1).value = str(sheet.cell(unit + 2,
-                                                                 day + 1).value) + '\n\n' + lesson.str_for_print
-        else:
-            sheet.cell(unit + 2, day + 1).value = lesson.str_for_print
-            sheet.cell(unit + 2, day + 1).alignment = alignment
-            sheet.cell(unit + 2, day + 1).fill = PatternFill('solid', 'FFFF00')
-            # stl = Side('double')
-            # sheet.cell(unit+2, day+1).border = Border(stl,stl,stl,stl)
+    # 不同周次的课程可能只重叠一部分节次。先排出每节课，再合并内容相同的格子。
+    grid = [[[] for _ in range(11)] for _ in range(7)]
+    for lesson in merge_lessons(lessons):
+        for unit in lesson.course_unit:
+            grid[int(lesson.day_of_week) - 1][int(unit) - 1].append(lesson.str_for_print)
+    for column, day in enumerate(grid, 2):
+        row = 3
+        for courses, cells in groupby(day):
+            height = len(list(cells))
+            if courses:
+                if height > 1:
+                    sheet.merge_cells(start_row=row, start_column=column,
+                                      end_row=row + height - 1, end_column=column)
+                cell = sheet.cell(row, column)
+                cell.value = '\n\n'.join(courses)
+                cell.alignment = alignment
+                cell.fill = PatternFill('solid', 'FFFF00')
+            row += height
     return book
 
 

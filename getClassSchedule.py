@@ -12,10 +12,9 @@ from bs4 import BeautifulSoup
 from hashlib import sha1
 import time
 import random
-import json
 import demjson3
 import logging
-from lessonObj import Lesson
+from scheduleParser import parse_lessons
 from examObj import Exam
 
 session = requests.Session()
@@ -321,72 +320,27 @@ def parseCourseTable(courseTable):
     :param courseTable: {Response} 课表html响应
     :return: list_lessonObj: {list} 由Lesson类构成的列表
     """
-    soup = BeautifulSoup(courseTable.text.encode('utf-8'), 'lxml')
+    soup = BeautifulSoup(courseTable.text, 'lxml')
+    personal = soup.select_one('div#ExportA > div')
+    if personal:
+        info = personal.get_text()
+        stu_class = re.search(r'(?:所属班级|班级名称)[:：]\s*([A-Za-z\d]+)', info)
+        practice = re.search(r'实践周[:：]\s*(.*)', info, re.DOTALL)
+        if stu_class:
+            print('班级:' + stu_class.group(1))
+        if practice:
+            print('实践周:' + ''.join(practice.group(1).split()))
 
-    """personal info"""
-    personalInfo = soup.select('div#ExportA > div')[0].get_text()
-    logging.debug(personalInfo)  # DEBUG
-    # 个人课表为`所属班级`，班级课表为`班级名称`
-    stuClass = re.findall(r'(所属班级|班级名称):\s*([A-Za-z\d]*)', personalInfo)[0]
-    print('班级:' + stuClass[1])
-    practiceWeek = re.findall(r'实践周：\s*(.*)', personalInfo, re.DOTALL)[0]
-    practiceWeek = "".join(practiceWeek.split())
-    print('实践周:' + practiceWeek)
-
-    courseTable_JS = soup.select('div#ExportA > script')[0].decode()
-    # logging.debug(courseTable_JS)
-    list_courses = courseTable_JS.split('var teachers =')
-
-    """Regex"""
-    re_teachers = re.compile(r'actTeachers\s*=\s*\[(.+)];')
-    re_singleTeacher = re.compile(r'({.+?})')
-    re_courseInfo = re.compile(
-        r'actTeacherName\.join\(\',\'\),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*),\s*(.*)\s*,\s*(.*)\s*\)')
-    # courseId,courseName,roomId,roomName,vaildWeeks,taskId,remark,assistantName,experiItemName,schGroupNo,teachClassName
-    re_courseTime = re.compile(
-        r'index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+);')
-
-    list_lessonObj = []  # Initialization
-    course_cnt = 1
-    for singleCourse in list_courses[1:]:
-        print('No.{} course: '.format(course_cnt))
-
-        logging.info('Parsing teacher(s)...')
-        list_teacher = []
-        teachers = re_teachers.findall(singleCourse)
-        if len(teachers) == 0:  # fix teacher not specified bug
-            list_teacher = []
-        else:
-            teacher = re_singleTeacher.findall(teachers[0])
-            if len(teacher) > 1:  # More than 1 teachers
-                for teacher_i in teacher:
-                    teacher_i = teacher_i.replace('id', '\"id\"').replace(
-                        'name', '\"name\"').replace('lab', '\"lab\"')
-                    list_teacher.append(json.loads(teacher_i))
-            else:  # Single teacher
-                teacher = teacher[0].replace('id', '\"id\"').replace(
-                    'name', '\"name\"').replace('lab', '\"lab\"')
-                list_teacher.append(json.loads(teacher))
-        logging.info(list_teacher)
-
-        logging.info('Parsing course info...')  # DEBUG
-        courseInfo = re_courseInfo.search(
-            singleCourse, re.DOTALL | re.MULTILINE)
-        logging.debug(courseInfo)
-
-        logging.info('Parsing course time...')  # DEBUG
-        courseTime = re_courseTime.findall(singleCourse)
-        logging.info(courseTime)
-
-        new_lessonObj = Lesson(list_teacher, courseInfo, courseTime)
-        # 把课程的全部信息都传给Lesson，在初始化时进行具体信息的匹配，后续有改动直接在Lesson类里面改就完事了
-        """Print info"""
-        print(new_lessonObj)
-        list_lessonObj.append(new_lessonObj)
-
-        course_cnt += 1
+    scripts = soup.select('div#ExportA script') or soup.find_all('script')
+    source = '\n'.join(script.string or '' for script in scripts)
+    if not re.search(r'\bnew\s+(?:CourseTable|TaskActivity)\s*\(', source):
+        raise ValueError('未找到课表脚本')
+    lessons = parse_lessons(source)
+    for index, lesson in enumerate(lessons, 1):
+        print('No.{} course: '.format(index))
+        print(lesson)
         print()
-    return list_lessonObj
+    return lessons
 
 
 def getExamSchedule():

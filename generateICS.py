@@ -9,6 +9,7 @@ generateICS  生成及导出.ics日历文件
 from icalendar import Calendar, Event
 from datetime import datetime, timedelta
 from pytz import timezone
+from lessonObj import merge_lessons
 # import tempfile
 from hashlib import md5
 import os
@@ -29,7 +30,7 @@ def create_ics(lessons, semester_start_date):
     cal.add('version', '2.0')
     cal.add('X-WR-TIMEZONE', 'Asia/Shanghai')
 
-    for lesson in lessons:
+    for lesson in merge_lessons(lessons):
         for week in lesson.vaildWeeks:
             event = Event()
             event.add('summary', lesson.courseName)
